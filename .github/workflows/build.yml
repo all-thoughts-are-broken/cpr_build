@@ -66,11 +66,14 @@ jobs:
             tag="v${version}"
           fi
 
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            publish=false
-          else
+          # 只有「推 tag」和「手动触发」才发布；推 main / PR 只构建测试
+          if [ "${EVENT_NAME}" = "push" ] && [[ "${REF_NAME}" == v* ]]; then
+            publish=true
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             publish="${PUBLISH_INPUT:-true}"
             [ -z "$publish" ] && publish=true
+          else
+            publish=false
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"

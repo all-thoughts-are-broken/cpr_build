@@ -37,15 +37,15 @@ def main() -> int:
         "每个包都在 CI 里被真实消费者程序链接过，并完成了本地 HTTP 请求与真实 HTTPS 请求，",
         "还用 `readelf` / `dumpbin` 断言了没有动态依赖 libcurl/libssl。",
         "",
-        "| 平台 | 包版本 | 库 | 压缩包大小 |",
-        "| --- | --- | --- | --- |",
+        "| 平台 | 包版本 | 主库 |",
+        "| --- | --- | --- |",
     ]
     for meta in metas:
         platform = meta.get("platform", "?")
         ver = meta.get("package-version", "?")
         libs = meta.get("static libs", "?")
         libs = libs.split(",")[0].strip()
-        lines.append(f"| {platform} | {ver} | `{libs}` | — |")
+        lines.append(f"| {platform} | {ver} | `{libs}` |")
 
     lines += [
         "",

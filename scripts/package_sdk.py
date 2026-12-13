@@ -282,6 +282,27 @@ endif()
         version_file, encoding="utf-8", newline="\n"
     )
 
+    # --- METADATA ---------------------------------------------------------
+    lib_sha = sha256_of(lib_dir / own)
+    metadata = "\n".join(
+        [
+            f"package          : {name}",
+            f"package-version  : {version}",
+            f"platform         : {platform}-{arch}-{toolchain}",
+            f"built-at         : {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+            "",
+            "upstream         : cpr 1.14.2 (via vcpkg port)",
+            "upstream-url     : https://github.com/libcpr/cpr",
+            "",
+            f"static libs      : {own}" + "".join(f", {lib.name}" for lib in shipped),
+            f"{own} sha256 : {lib_sha}",
+            "",
+            "features         : ssl enabled ( Windows: Schannel via curl[sspi] / Linux: OpenSSL )",
+            f"system libs      : {', '.join(spec['system_libs'])}",
+        ]
+    ) + "\n"
+    (sdk / "METADATA.txt").write_text(metadata, encoding="utf-8", newline="\n")
+
     # --- 归档 -------------------------------------------------------------
     out_dir.mkdir(parents=True, exist_ok=True)
     if spec["archive"] == "zip":
@@ -305,27 +326,6 @@ endif()
     (out_dir / f"{archive.name}.sha256").write_text(
         f"{digest}  {archive.name}\n", encoding="utf-8"
     )
-
-    # --- METADATA ---------------------------------------------------------
-    lib_sha = sha256_of(lib_dir / own)
-    metadata = "\n".join(
-        [
-            f"package          : {name}",
-            f"package-version  : {version}",
-            f"platform         : {platform}-{arch}-{toolchain}",
-            f"built-at         : {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
-            "",
-            "upstream         : cpr 1.14.2 (via vcpkg port)",
-            "upstream-url     : https://github.com/libcpr/cpr",
-            "",
-            f"static libs      : {own}" + "".join(f", {lib.name}" for lib in shipped),
-            f"{own} sha256 : {lib_sha}",
-            "",
-            "features         : ssl enabled ( Windows: Schannel via curl[sspi] / Linux: OpenSSL )",
-            f"system libs      : {', '.join(spec['system_libs'])}",
-        ]
-    ) + "\n"
-    (sdk / "METADATA.txt").write_text(metadata, encoding="utf-8", newline="\n")
 
     meta = {
         "version": version,
