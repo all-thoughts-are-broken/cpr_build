@@ -45,7 +45,7 @@ try {
     Write-Host "==> 编译消费者（CMAKE_PREFIX_PATH=$PackageDir）"
     $prefix = $PackageDir -replace '\\', '/'
     & cmake -S $consumerSrc -B $buildDir -A x64 `
-        "-DCMAKE_PREFIX_PATH=$prefix" "-Dcpr_DIR=$prefix/cmake/cpr"
+        "-DCMAKE_PREFIX_PATH=$prefix"
     if ($LASTEXITCODE -ne 0) { throw "cmake configure 失败" }
     & cmake --build $buildDir --config Release --parallel
     if ($LASTEXITCODE -ne 0) { throw "cmake build 失败" }

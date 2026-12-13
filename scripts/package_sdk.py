@@ -5,7 +5,7 @@
 输出：<stage>/cpr-<版本>-<平台>-<架构>-<工具链>-static/
           include/...                    合并后的头文件树（cpr + curl + 依赖）
           lib/*.a | lib/*.lib            静态库
-          cmake/cpr/cprConfig.cmake      包配置 + imported target
+          lib/cmake/cpr/cprConfig.cmake  包配置 + imported target
           share/licenses/*.txt           各组件许可证
           METADATA.txt
       <out>/<name>.zip | .tar.gz + .sha256 + meta.json
@@ -202,7 +202,9 @@ def main() -> int:
     else:
         link_items = archive_paths + system
 
-    cmake_dir = sdk / "cmake" / "cpr"
+    # 必须放在 lib/cmake/<name>：这是 CMake 默认搜索的路径之一，
+    # 否则用户只设 CMAKE_PREFIX_PATH 会找不到包。
+    cmake_dir = sdk / "lib" / "cmake" / "cpr"
     cmake_dir.mkdir(parents=True)
 
     targets = "\n".join(
@@ -212,7 +214,7 @@ def main() -> int:
             "  return()",
             "endif()",
             "",
-            'get_filename_component(_cpr_prefix "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)',
+            'get_filename_component(_cpr_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)',
             "set(cpr_PREFIX \"${_cpr_prefix}\")",
             "",
             "set(_cpr_link_items",

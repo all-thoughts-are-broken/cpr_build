@@ -56,8 +56,7 @@ fi
 echo "==> 编译消费者（CMAKE_PREFIX_PATH=${package_dir}）"
 cmake -S "$consumer_src" -B "$build_dir" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$package_dir" \
-  -Dcpr_DIR="$package_dir/cmake/cpr" >/dev/null
+  -DCMAKE_PREFIX_PATH="$package_dir" >/dev/null
 cmake --build "$build_dir" --parallel
 
 exe="${build_dir}/bin/cpr_smoke"

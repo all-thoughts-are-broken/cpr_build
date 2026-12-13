@@ -16,7 +16,7 @@ cpr-<版本>-<平台>-<架构>-<工具链>-static/
 ├── lib/
 │   ├── cpr.lib / libcpr.a
 │   └── curl、zlib（Linux 还有 libssl.a / libcrypto.a）
-├── cmake/cpr/
+├── lib/cmake/cpr/
 │   ├── cprConfig.cmake
 │   ├── cprConfigVersion.cmake
 │   └── cprTargets.cmake        ← cpr::cpr
