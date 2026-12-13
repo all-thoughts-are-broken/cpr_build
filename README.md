@@ -98,4 +98,8 @@ bash scripts/test-package.sh "$PWD/stage/cpr-1.14.2-linux-x64-gcc-static" "$PWD/
 - `build.yml`：手动触发（可指定 release tag / 是否发布）、推 `v*` tag、PR
 - 发布流程：构建 → 打包 → 测试 → 上传 artifact → 发布 release → **把产物拉回来校验 sha256**
 
-中文文档见 `docs/zh/`（`find_package` 细节、cpr 常用 API、TLS/证书、常见坑）。
+中文文档：
+
+- 分章：[docs/zh/README.md](docs/zh/README.md)
+- 单文件：[docs/zh/cpr-中文手册.md](docs/zh/cpr-中文手册.md)
+- 重新生成：`docs/zh/build-single.sh`
