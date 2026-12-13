@@ -33,6 +33,8 @@ concurrency:
 env:
   VCPKG_REF: '2026.10.16'
   VCPKG_COMMIT: '5d4a3dc90c0b3773f3bac81bf41297b54328f471'
+  # Windows 控制台默认不是 UTF-8，脚本里有中文输出
+  PYTHONUTF8: '1'
 
 jobs:
   plan:
