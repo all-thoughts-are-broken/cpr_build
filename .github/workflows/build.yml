@@ -52,7 +52,7 @@ jobs:
           PUBLISH_INPUT: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          version=$(curl -fsSL "https://raw.githubusercontent.com/microsoft/vcpkg/$VCPKG_COMMIT/ports/cpr/vcpkg.json" \
+          version=$(curl -fsSL "https://raw.githubusercontent.com/microsoft/vcpkg/$VCPKG_REF/ports/cpr/vcpkg.json" \
             | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('version-semver') or d['version'])")
           if [ -z "$version" ]; then echo "拿不到 cpr 版本" >&2; exit 1; fi
 
