@@ -1,0 +1,10 @@
+vcpkg_installed/
+vcpkg-cache/
+stage/
+dist/
+build/
+*.zip
+*.tar.gz
+*.sha256
+__pycache__/
+*.pyc

@@ -1,0 +1,14 @@
+{
+  "name": "cpr-static-sdk",
+  "version-string": "0.1.0",
+  "description": "Build scripts for a fully static cpr (C++ Requests) SDK.",
+  "builtin-baseline": "5d4a3dc90c0b3773f3bac81bf41297b54328f471",
+  "dependencies": [
+    {
+      "name": "cpr",
+      "features": [
+        "ssl"
+      ]
+    }
+  ]
+}

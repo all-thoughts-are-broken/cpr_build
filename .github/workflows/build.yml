@@ -1,0 +1,270 @@
+name: build
+
+# 用 vcpkg 构建 cpr（C++ Requests）的静态库包，并在干净 runner 上用一个真实消费者程序
+# 链接 + 跑 HTTP/HTTPS 请求，最后发布 zip + sha256。
+#
+# Linux 在 debian:bookworm 容器里构建（glibc 2.36 基线）；Windows 用 x64-windows-static（/MT）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '发布用的 tag（留空则用 v<版本>）'
+        required: false
+        default: ''
+      publish:
+        description: '是否创建 GitHub Release'
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VCPKG_REF: '2026.10.16'
+  VCPKG_COMMIT: '5d4a3dc90c0b3773f3bac81bf41297b54328f471'
+
+jobs:
+  plan:
+    name: Resolve cpr version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          version=$(curl -fsSL "https://raw.githubusercontent.com/microsoft/vcpkg/$VCPKG_COMMIT/ports/cpr/vcpkg.json" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('version-semver') or d['version'])")
+          if [ -z "$version" ]; then echo "拿不到 cpr 版本" >&2; exit 1; fi
+
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            tag="$RELEASE_TAG"
+          elif [ "${EVENT_NAME}" = "push" ] && [[ "${REF_NAME}" == v* ]]; then
+            tag="$REF_NAME"
+          else
+            tag="v${version}"
+          fi
+
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            publish=false
+          else
+            publish="${PUBLISH_INPUT:-true}"
+            [ -z "$publish" ] && publish=true
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "cpr $version, tag=$tag, publish=$publish" >> "$GITHUB_STEP_SUMMARY"
+
+  build-linux:
+    name: linux-x64
+    needs: plan
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      VCPKG_TRIPLET: x64-linux
+    steps:
+      - name: Install build prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential git curl ca-certificates python3 cmake \
+            autoconf automake libtool pkg-config perl nasm \
+            zip unzip tar xz-utils
+
+      - uses: actions/checkout@v4
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-
+
+      - name: Bootstrap vcpkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/vcpkg"
+          if [ ! -d "$root" ]; then
+            git clone --depth 1 --branch "$VCPKG_REF" https://github.com/microsoft/vcpkg.git "$root"
+          fi
+          "$root/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Install cpr (static)
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-cache,readwrite'
+        run: |
+          set -euo pipefail
+          "$VCPKG_ROOT/vcpkg" install \
+            --triplet "$VCPKG_TRIPLET" \
+            --overlay-triplets="$PWD/triplets" \
+            --x-manifest-root="$PWD" \
+            --clean-after-build
+          "$VCPKG_ROOT/vcpkg" list
+
+      - name: Package CMake SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/package_sdk.py \
+            --installed "vcpkg_installed/$VCPKG_TRIPLET" \
+            --version "${{ needs.plan.outputs.version }}" \
+            --triplet "$VCPKG_TRIPLET" \
+            --out dist --stage stage
+
+      - name: Test package
+        shell: bash
+        env:
+          SKIP_NETWORK_TESTS: '0'
+        run: |
+          set -euo pipefail
+          sdk=$(python3 -c "import json;print(json.load(open('dist/meta.json'))['sdk_dir'])")
+          bash scripts/test-package.sh "$sdk" "$RUNNER_TEMP/test"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpr-linux
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            stage/*/METADATA.txt
+          if-no-files-found: error
+
+  build-windows:
+    name: windows-x64-msvc
+    needs: plan
+    runs-on: windows-latest
+    env:
+      VCPKG_TRIPLET: x64-windows-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.VCPKG_TRIPLET }}-
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          if (-not (Test-Path $root)) {
+            git clone --depth 1 --branch "$env:VCPKG_REF" https://github.com/microsoft/vcpkg.git $root
+          }
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install cpr (static, /MT)
+        shell: pwsh
+        env:
+          VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-cache,readwrite'
+        run: |
+          & "$env:VCPKG_ROOT\vcpkg.exe" install `
+            --triplet "$env:VCPKG_TRIPLET" `
+            --overlay-triplets="$PWD/triplets" `
+            --x-manifest-root="$PWD" `
+            --clean-after-build
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install 失败" }
+          & "$env:VCPKG_ROOT\vcpkg.exe" list
+
+      - name: Package CMake SDK
+        shell: pwsh
+        run: |
+          python scripts/package_sdk.py `
+            --installed "vcpkg_installed\$env:VCPKG_TRIPLET" `
+            --version "${{ needs.plan.outputs.version }}" `
+            --triplet "$env:VCPKG_TRIPLET" `
+            --out dist --stage stage
+          if ($LASTEXITCODE -ne 0) { throw "打包失败" }
+
+      - name: Test package
+        shell: pwsh
+        run: |
+          $meta = Get-Content dist\meta.json -Raw | ConvertFrom-Json
+          ./scripts/test-package.ps1 -PackageDir $meta.sdk_dir -WorkDir "$env:RUNNER_TEMP\test"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpr-windows
+          path: |
+            dist/*.zip
+            dist/*.sha256
+            stage/*/METADATA.txt
+          if-no-files-found: error
+
+  release:
+    name: publish-release
+    needs: [plan, build-linux, build-windows]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cpr-*
+          path: artifacts
+
+      - name: Compose release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_notes.py artifacts "${{ needs.plan.outputs.version }}" release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.plan.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: cpr ${{ needs.plan.outputs.version }} (static)
+          body_path: release-notes.md
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/*.tar.gz
+            artifacts/**/*.sha256
+
+      - name: Verify uploaded assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rm -rf verify && mkdir verify
+          gh release download "$TAG" -R "${{ github.repository }}" --pattern '*' --dir verify
+          cd verify
+          shopt -s nullglob
+          for checksum in *.sha256; do
+            sha256sum -c "$checksum"
+          done
+          ls -lh
